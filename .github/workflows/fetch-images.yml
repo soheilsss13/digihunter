@@ -1,0 +1,44 @@
+name: fetch-images
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'image urls separated by whitespace'
+        required: true
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download images
+        env:
+          URLS: ${{ github.event.inputs.urls }}
+        run: |
+          mkdir -p out
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr imagemagick > /dev/null 2>&1
+          i=0
+          for u in $URLS; do
+            i=$((i+1))
+            n=$(printf '%04d' $i)
+            curl -sSL --max-time 25 -H 'User-Agent: Mozilla/5.0' "$u" -o "out/$n.jpg" || echo "FAIL $n $u"
+          done
+          echo "== files ==" && ls -la out | head -80
+          echo "== OCR ==" 
+          for f in out/*.jpg; do
+            [ -s "$f" ] || continue
+            echo "--- $f"
+            tesseract "$f" - --psm 11 2>/dev/null | tr -s '\n' ' '
+            convert "$f" -negate /tmp/neg.png 2>/dev/null && tesseract /tmp/neg.png - --psm 11 2>/dev/null | tr -s '\n' ' '
+            echo
+          done > ocr.txt
+          cat ocr.txt | head -200
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imgs
+          path: out/
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ocr
+          path: ocr.txt
+          retention-days: 1
